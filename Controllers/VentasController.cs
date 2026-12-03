@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using RawSuplementos.Api.DTOs;
 using RawSuplementos.Api.Helpers;
 using RawSuplementos.Api.Services;
@@ -46,6 +48,13 @@ namespace RawSuplementos.Api.Controllers
                 : null;
         }
 
+        private static bool EsConflictoConcurrente(Exception exception)
+        {
+            var postgres = exception as PostgresException
+                ?? (exception as DbUpdateException)?.InnerException as PostgresException;
+            return postgres?.SqlState is PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected;
+        }
+
         private static string? ValidarNuevaVenta(CrearVentaDto dto)
         {
             if (dto.Productos == null || !dto.Productos.Any()) return "Debe agregar al menos un producto.";
@@ -71,6 +80,11 @@ namespace RawSuplementos.Api.Controllers
                 var resultado = await _ventaService.CrearAsync(dto, negocioId, usuarioId);
                 return resultado.Ok ? Ok(resultado.Data) : BadRequest(resultado.Error);
             }
+            catch (Exception ex) when (EsConflictoConcurrente(ex))
+            {
+                _logger.LogWarning(ex, "Conflicto concurrente en operación de venta para el negocio {NegocioId}.", negocioId);
+                return Conflict("Otra operación modificó los datos al mismo tiempo. Actualice la información antes de intentar nuevamente.");
+            }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error al registrar una venta para el negocio {NegocioId}.", negocioId);
@@ -91,6 +105,11 @@ namespace RawSuplementos.Api.Controllers
                 var resultado = await _ventaService.AnularAsync(ventaId, dto, negocioId, usuarioId);
                 if (resultado.NotFound) return NotFound(resultado.Error);
                 return resultado.Ok ? Ok(resultado.Data) : BadRequest(resultado.Error);
+            }
+            catch (Exception ex) when (EsConflictoConcurrente(ex))
+            {
+                _logger.LogWarning(ex, "Conflicto concurrente en operación de venta para el negocio {NegocioId}.", negocioId);
+                return Conflict("Otra operación modificó los datos al mismo tiempo. Actualice la información antes de intentar nuevamente.");
             }
             catch (Exception ex)
             {
@@ -130,6 +149,11 @@ namespace RawSuplementos.Api.Controllers
                 var resultado = await _ventaService.RegistrarAbonoAsync(ventaId, dto, negocioId, usuarioId);
                 if (resultado.NotFound) return NotFound(resultado.Error);
                 return resultado.Ok ? Ok(resultado.Data) : BadRequest(resultado.Error);
+            }
+            catch (Exception ex) when (EsConflictoConcurrente(ex))
+            {
+                _logger.LogWarning(ex, "Conflicto concurrente en operación de venta para el negocio {NegocioId}.", negocioId);
+                return Conflict("Otra operación modificó los datos al mismo tiempo. Actualice la información antes de intentar nuevamente.");
             }
             catch (Exception ex)
             {
