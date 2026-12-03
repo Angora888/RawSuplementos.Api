@@ -23,3 +23,5 @@ jobs:
         run: dotnet restore RawSuplementos.csproj
       - name: Build
         run: dotnet build RawSuplementos.csproj --configuration Release --no-restore
+      - name: Unit tests
+        run: dotnet test tests/RawSuplementos.Tests.csproj --configuration Release --logger 'console;verbosity=normal'
